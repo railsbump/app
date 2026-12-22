@@ -171,6 +171,23 @@ RSpec.describe API::LockfilesController, type: :controller, new_check_flow: true
       expect(gc["locked_version"]).to eq("6.4.0")
       expect(gc["status"]).to eq("complete")
       expect(gc["result"]).to eq("compatible")
+      expect(gc).to have_key("changelog_uri")
+      expect(gc["changelog_uri"]).to be_nil
+    end
+
+    it "includes the changelog_uri of a gem that needs an upgrade" do
+      lockfile = FactoryBot.create(:lockfile)
+      rails_release = FactoryBot.create(:rails_release, version: "7.2")
+      lockfile_check = FactoryBot.create(:lockfile_check, lockfile: lockfile, rails_release: rails_release, status: "complete")
+      FactoryBot.create(:gem_check, lockfile_check: lockfile_check, gem_name: "puma", locked_version: "6.0.0",
+        status: "complete", result: "upgrade_needed", earliest_compatible_version: "6.4.0",
+        changelog_uri: "https://github.com/puma/puma/blob/master/History.md")
+
+      get :show, params: { id: lockfile.slug }, as: :json
+
+      gc = JSON.parse(response.body)["lockfile_checks"].first["gem_checks"].first
+      expect(gc["earliest_compatible_version"]).to eq("6.4.0")
+      expect(gc["changelog_uri"]).to eq("https://github.com/puma/puma/blob/master/History.md")
     end
 
     it "keeps the check 'complete' while marking the unresolved gem 'failed'" do

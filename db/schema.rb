@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_04_07_000001) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_22_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -45,6 +45,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_04_07_000001) do
     t.text "error_message"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "changelog_uri"
     t.index ["lockfile_check_id", "gem_name"], name: "index_gem_checks_on_lockfile_check_id_and_gem_name", unique: true
     t.index ["lockfile_check_id"], name: "index_gem_checks_on_lockfile_check_id"
   end

@@ -60,6 +60,7 @@ Issues `GET /lockfiles/:slug` and pretty-prints:
           "status": "complete",
           "result": "compatible",
           "earliest_compatible_version": null,
+          "changelog_uri": null,
           "error_message": null
         }
       ]

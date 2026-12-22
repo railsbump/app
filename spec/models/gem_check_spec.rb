@@ -1,4 +1,5 @@
 require "rails_helper"
+require "webmock/rspec/matchers"
 
 RSpec.describe GemCheck, type: :model, new_check_flow: true do
   let(:gem_check) { build(:gem_check, gem_name: "puma", locked_version: "6.0.0") }
@@ -86,15 +87,110 @@ RSpec.describe GemCheck, type: :model, new_check_flow: true do
       allow(gem_check).to receive(:resolver).and_return(resolver)
     end
 
+    include WebMock::API
+    include WebMock::Matchers
+
+    after { WebMock.reset! }
+
+    let(:version_info_url) { "https://rubygems.org/api/v2/rubygems/puma/versions/6.4.0.json" }
+
+    def stub_version_info(changelog_uri)
+      stub_request(:get, version_info_url).to_return(
+        status: 200,
+        body: { name: "puma", version: "6.4.0", changelog_uri: changelog_uri }.to_json
+      )
+    end
+
     context "when the result is compatible with a higher version" do
-      it "marks the gem_check upgrade_needed with the earliest compatible version" do
+      before do
         stub_resolver(DirectResolver::Result.new(compatible?: true, specs: { "puma" => "6.4.0" }))
+      end
+
+      it "marks the gem_check upgrade_needed with the earliest compatible version" do
+        stub_version_info(nil)
 
         gem_check.perform!
 
         expect(gem_check.status).to eq("complete")
         expect(gem_check.result).to eq("upgrade_needed")
         expect(gem_check.earliest_compatible_version).to eq("6.4.0")
+      end
+
+      it "stores the changelog_uri published by the earliest compatible version" do
+        stub_version_info("https://github.com/puma/puma/blob/master/History.md")
+
+        gem_check.perform!
+
+        expect(gem_check.changelog_uri).to eq("https://github.com/puma/puma/blob/master/History.md")
+        expect(a_request(:get, version_info_url)).to have_been_made.once
+      end
+
+      it "leaves changelog_uri blank when the gem does not publish one" do
+        stub_version_info(nil)
+
+        gem_check.perform!
+
+        expect(gem_check.changelog_uri).to be_nil
+      end
+
+      it "ignores a changelog_uri that is not an http(s) URL" do
+        stub_version_info("javascript:alert(1)")
+
+        gem_check.perform!
+
+        expect(gem_check.changelog_uri).to be_nil
+      end
+
+      it "ignores a changelog_uri without a host" do
+        stub_version_info("https://")
+
+        gem_check.perform!
+
+        expect(gem_check.changelog_uri).to be_nil
+      end
+
+      it "ignores a changelog_uri that cannot be parsed" do
+        stub_version_info("https://exa mple.com/CHANGELOG.md")
+
+        gem_check.perform!
+
+        expect(gem_check.changelog_uri).to be_nil
+      end
+
+      it "strips surrounding whitespace from the changelog_uri" do
+        stub_version_info("  https://github.com/puma/puma/blob/master/History.md\n")
+
+        gem_check.perform!
+
+        expect(gem_check.changelog_uri).to eq("https://github.com/puma/puma/blob/master/History.md")
+      end
+
+      it "still marks the gem_check upgrade_needed when RubyGems does not know the version" do
+        stub_request(:get, version_info_url).to_return(status: 404, body: "This version could not be found.")
+
+        gem_check.perform!
+
+        expect(gem_check.result).to eq("upgrade_needed")
+        expect(gem_check.earliest_compatible_version).to eq("6.4.0")
+        expect(gem_check.changelog_uri).to be_nil
+      end
+
+      it "still marks the gem_check upgrade_needed when RubyGems errors" do
+        stub_request(:get, version_info_url).to_return(status: 500, body: "boom")
+
+        gem_check.perform!
+
+        expect(gem_check.result).to eq("upgrade_needed")
+        expect(gem_check.changelog_uri).to be_nil
+      end
+
+      it "still marks the gem_check upgrade_needed when RubyGems is unreachable" do
+        stub_request(:get, version_info_url).to_timeout
+
+        gem_check.perform!
+
+        expect(gem_check.result).to eq("upgrade_needed")
+        expect(gem_check.changelog_uri).to be_nil
       end
     end
 
@@ -107,6 +203,15 @@ RSpec.describe GemCheck, type: :model, new_check_flow: true do
         expect(gem_check.status).to eq("complete")
         expect(gem_check.result).to eq("compatible")
         expect(gem_check.earliest_compatible_version).to be_nil
+      end
+
+      it "does not look up a changelog" do
+        stub_resolver(DirectResolver::Result.new(compatible?: true, specs: { "puma" => "6.0.0" }))
+
+        gem_check.perform!
+
+        expect(gem_check.changelog_uri).to be_nil
+        expect(a_request(:get, /rubygems\.org/)).not_to have_been_made
       end
     end
 
@@ -130,6 +235,8 @@ RSpec.describe GemCheck, type: :model, new_check_flow: true do
         expect(gem_check.status).to eq("complete")
         expect(gem_check.result).to eq("incompatible")
         expect(gem_check.error_message).to eq("Could not find gem 'puma'")
+        expect(gem_check.changelog_uri).to be_nil
+        expect(a_request(:get, /rubygems\.org/)).not_to have_been_made
       end
 
       it "handles a nil error" do

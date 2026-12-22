@@ -9,6 +9,9 @@
   <td>
     <% if gem_check.earliest_compatible_version.present? %>
       <%= gem_check.earliest_compatible_version %>
+      <% if gem_check.changelog_uri.present? %>
+        <%= link_to "Changelog", gem_check.changelog_uri, target: "_blank", rel: "noopener noreferrer", class: "ms-1 small" %>
+      <% end %>
     <% elsif gem_check.skipped? && gem_check.source.present? %>
       <details style="max-width: 300px;">
         <summary class="text-muted">Source not accessible</summary>
